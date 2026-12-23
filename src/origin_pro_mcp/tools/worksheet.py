@@ -241,6 +241,20 @@ def get_worksheet_data(book_name: str, sheet_name: str) -> str:
 
     return json.dumps({"columns": columns})
 
+def _activate_new_book(o, requested_name: str | None, path: str) -> str:
+    """Create and activate an empty workbook for an import; return its name.
+
+    impASC and impExcel import into the ACTIVE window and by default replace the
+    data there, so an import must never run without a book of its own.
+    CreatePage makes a taken name unique ("Data" -> "Data1"); its return value
+    is the actual new book, not the pre-existing one of that name."""
+    name = requested_name or _book_name_from_stem(
+        os.path.splitext(os.path.basename(path))[0])
+    book = o.CreatePage(2, name, "origin")
+    activate_window(book, "book_name")
+    return book
+
+
 def _import_csv_to_worksheet_impl(
     file_path: str,
     book_name: str = "",
@@ -278,17 +292,7 @@ def _import_csv_to_worksheet_impl(
         msg = f"File not found: {path}"
         raise ValueError(msg)
 
-    requested_name = None
-    if book_name:
-        requested_name = labtalk_name(book_name, "book_name")
-        # CreatePage UNIQUIFIES a taken name (e.g. "Data" -> "Data1"), so its
-        # RETURN is the actual new book. The old code discarded it and did
-        # `win -a <requested>`, which activates the pre-existing book of that
-        # name — impasc (which imports into the ACTIVE window) then landed the
-        # data in the WRONG book. Activate the actual new book instead.
-        actual_book = o.CreatePage(2, requested_name, "origin")
-        activate_window(actual_book, "book_name")
-
+    requested_name = labtalk_name(book_name, "book_name") if book_name else None
     if delimiter == ",":
         delim_clause = "options.FileStruct.Delimiter:=1"
     elif delimiter == "\t":
@@ -299,6 +303,7 @@ def _import_csv_to_worksheet_impl(
             f"options.FileStruct.CustomDelimiter:={labtalk_string(safe_delimiter, 'delimiter')}"
         )
 
+    new_book = _activate_new_book(o, requested_name, path)
     graphs_before = set(graph_names()) if not sparklines else set()
     sparklines_option_ok = False
     if sparklines:
@@ -321,6 +326,7 @@ def _import_csv_to_worksheet_impl(
         else:
             ok = execute_labtalk(f"impasc fname:={labtalk_path(path, 'file_path')} {delim_clause};")
     if not ok:
+        execute_labtalk(f"win -cd {new_book};")
         msg = f"Origin could not import {path} — check the file format and delimiter."
         raise ValueError(msg)
 
@@ -722,13 +728,14 @@ def _import_excel_impl(file_path: str, book_name: str = "") -> str:
     if not os.path.isfile(path):
         msg = f"File not found: {path}"
         raise ValueError(msg)
+    requested_name = labtalk_name(book_name, "book_name") if book_name else None
+    new_book = _activate_new_book(o, requested_name, path)
     if not execute_labtalk(f"impExcel fname:={labtalk_path(path, 'file_path')};"):
+        execute_labtalk(f"win -cd {new_book};")
         msg = f"Origin could not import the Excel file: {path}"
         raise ValueError(msg)
     active = o.LTStr("page.name$")
-    requested_name = None
-    if book_name:
-        requested_name = labtalk_name(book_name, "book_name")
+    if requested_name and new_book == requested_name:  # else the name is taken
         if active != requested_name and execute_labtalk(f"win -r {active} {requested_name};"):
             active = requested_name
     return json.dumps({
