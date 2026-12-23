@@ -154,7 +154,9 @@ def _interpolate_impl(
     # Interp/Interp1/Interp2... on every call (item 11 orphan hygiene). Clear
     # its rows first so a smaller num_points can't leave stale tail rows.
     out_name = "Interp"
-    created = out_name not in workbook_names()
+    # Never when the source IS that book: clearing it would erase the input.
+    created = (safe_book.lower() == out_name.lower()
+               or out_name not in workbook_names())
     if created:
         out_name = o.CreatePage(2, "Interp", "origin")
     else:

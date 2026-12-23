@@ -52,6 +52,18 @@ def test_interpolate_creates_book_when_absent(fake_origin):
     assert "wks.nrows = 0" not in joined  # first-time create path, no clear
 
 
+def test_interpolating_the_interp_book_keeps_its_data(fake_origin):
+    from fakes import FakeBook
+    from origin_pro_mcp.tools.analysis import transform
+
+    fake_origin.books.append(FakeBook("Interp"))
+    fake_origin.CreatePage = lambda *a: "Interp1"
+    transform("Interp", "Sheet1", 1, 2, method="interpolate", num_points=10)
+    joined = " ".join(fake_origin.executed)
+    assert "wks.nrows = 0" not in joined
+    assert "ox:=[Interp1]Sheet1!col(2)" in joined
+
+
 def test_find_peaks_deletes_prior_output_columns(fake_origin, monkeypatch):
     # Item 11: on a repeat call, find_peaks deletes the "Peak X"/"Peak Y"
     # columns it left last time (highest index first) rather than appending
