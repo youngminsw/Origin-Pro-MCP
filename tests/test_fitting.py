@@ -197,3 +197,33 @@ def test_linear_fit():
     r = get_lt_var("fitlr.r")
     r2 = r * r
     assert r2 > 0.99
+
+
+@pytest.mark.parametrize("function", ["line", "gauss"])
+def test_fit_with_y_errors_is_weighted(fake_origin, function):
+    """fitlr has no error column, and NLFit needs the weight method named."""
+    from origin_pro_mcp.tools.fitting import curve_fit
+
+    fake_origin.lt_vars["__mcpread"] = 1.0
+    curve_fit("Book1", "Sheet1", 1, 2, function=function, y_error_col=3)
+    assert not any("fitlr" in c for c in fake_origin.executed)
+    nlbegin = [c for c in fake_origin.executed if c.startswith("nlbegin")]
+    assert nlbegin and "(1,2,3)" in nlbegin[0] and " weight:=ins " in nlbegin[0]
+
+
+def test_fit_without_y_errors_is_unchanged(fake_origin):
+    from origin_pro_mcp.tools.fitting import curve_fit
+
+    curve_fit("Book1", "Sheet1", 1, 2, function="line")
+    assert any("fitlr" in c for c in fake_origin.executed)
+    fake_origin.lt_vars["__mcpread"] = 1.0
+    curve_fit("Book1", "Sheet1", 1, 2, function="gauss")
+    assert not any("weight:=" in c for c in fake_origin.executed)
+
+
+def test_line_fit_names_its_x_column(fake_origin):
+    """With only Y given, Origin chose the X column itself."""
+    from origin_pro_mcp.tools.fitting import curve_fit
+
+    curve_fit("Book1", "Sheet1", 3, 4, function="line")
+    assert "fitlr iy:=[Book1]Sheet1!(3,4);" in fake_origin.executed
