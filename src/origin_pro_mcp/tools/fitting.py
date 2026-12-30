@@ -237,7 +237,8 @@ def curve_fit(
                   line, poly2-5, exp1, exp2, expgrow1, expdecay1,
                   gauss, lorentz, voigt, power, lognormal, logistic,
                   boltzmann, hill, sine
-        y_error_col: Y error column (1-based, 0=none)
+        y_error_col: Y error column (1-based, 0=none). When given, points are
+                     weighted by 1/error^2 (Origin's "instrumental" weighting).
         plot_on_graph: Optional name of an existing graph — the fitted
                        curve is drawn on it as a line (paper style:
                        data symbols + fit line). Also keeps the fit
@@ -341,11 +342,15 @@ def curve_fit(
 
     result = {"function": safe_function, "statistics": {}}
 
-    if safe_function == "line" and not safe_target_graph and not row_subrange:
-        # Use fitlr for linear regression (fast, no GUI)
-        if not execute_labtalk(f"fitlr {sheet_ref}!col({safe_y_col});"):
+    if (safe_function == "line" and not safe_target_graph and not row_subrange
+            and y_error_col <= 0):
+        # Use fitlr for linear regression (fast, no GUI). It takes no error
+        # column, so a weighted fit needs NLFit.
+        # Name both columns: with Y alone Origin picks the X column itself.
+        fit_range = f"{sheet_ref}!({safe_x_col},{safe_y_col})"
+        if not execute_labtalk(f"fitlr iy:={fit_range};"):
             msg = (
-                f"Linear fit failed on {sheet_ref}!col({safe_y_col}). "
+                f"Linear fit failed on {fit_range}. "
                 "Check that the X and Y columns contain numeric data."
             )
             raise ValueError(msg)
@@ -358,14 +363,17 @@ def curve_fit(
         return json.dumps(result, indent=2)
 
     if safe_function == "line":
-        # Drawing the fit curve needs the NLFit engine
+        # A fit curve, an X range or weights need the NLFit engine
         fdf_name, param_names = _LINE_NLFIT
     else:
         fdf_name, param_names = FITTING_FUNCTIONS[safe_function]
     data_ref = f"{sheet_ref}!({safe_x_col},{safe_y_col})"
+    weight_opt = ""
     if y_error_col > 0:
         safe_error_col = positive_column(y_error_col, "y_error_col")
         data_ref = f"{sheet_ref}!({safe_x_col},{safe_y_col},{safe_error_col})"
+        # Origin 2018 ignores the error column unless a weight method is named.
+        weight_opt = " weight:=ins"
     # Restrict to the resolved row block (empty when no x_min/x_max given).
     data_ref += row_subrange
 
@@ -373,7 +381,7 @@ def curve_fit(
     # (probe-verified: replica is the count of ADDITIONAL copies).
     replica_opt = f" replica:={peaks - 1}" if is_multi else ""
     if not execute_labtalk(
-        f"nlbegin iy:={data_ref} func:={fdf_name}{replica_opt} nltree:={_TREE};"
+        f"nlbegin iy:={data_ref} func:={fdf_name}{replica_opt}{weight_opt} nltree:={_TREE};"
     ):
         execute_labtalk("nlend;")
         msg = (
