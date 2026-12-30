@@ -78,6 +78,31 @@ def _designate_error_column(book: str, sheet: str, col: int) -> None:
     execute_labtalk(f"wks.col{col}.type = 3;")
 
 
+def _set_graph_title(graph_name: str, title: str) -> None:
+    """Write ``title`` centred just above the active layer of ``graph_name``.
+
+    ``label -n title -s "..."`` made the option part of the text, and
+    ``title.x``/``title.y`` are axis values, so the title often landed off the
+    page. The text is set like an axis label, and the place in page units."""
+    # After create_graph the data workbook is still active; without this the
+    # title would be written into it.
+    activate_window(graph_name, "graph_name")
+    # The placeholder (re)creates the object, so a second title replaces the first.
+    if not (execute_labtalk("label -n title T;")
+            and execute_labtalk(f"title.text$ = {labtalk_text(title, 'title')};")):
+        msg = "Could not set the graph title."
+        raise ValueError(msg)
+    execute_labtalk("title.attach = 1;")  # 1 = page: stays put when the axes change
+    place = (
+        "title.left = (layer.left + layer.width / 2) / 100 * page.width - title.width / 2; "
+        "title.top = layer.top / 100 * page.height - title.height - page.height / 100;"
+    )
+    # Twice: Origin can clamp the first move.
+    if not (execute_labtalk(place) and execute_labtalk(place)):
+        msg = "The graph title was set, but could not be placed above the plot."
+        raise ValueError(msg)
+
+
 def export_graph_to_file(graph_name: str, file_path: str, format: str = "png") -> str:
     """Export one graph directly to a file. Shared by export tools.
 
@@ -152,13 +177,6 @@ def create_graph(
             msg = f"Template not found: {template_path}"
             raise ValueError(msg)
 
-    def _set_title():
-        if title:
-            execute_labtalk(
-                f"label -n title -s {labtalk_text(title, 'title')}; "
-                "title.x = 50; title.y = 95;"
-            )
-
     # --- XYZ plots: contour (2D) and 3d_scatter (OpenGL), via plotxyz ---
     if safe_plot_type in _XYZ_TYPES:
         if z_col < 1:
@@ -197,7 +215,8 @@ def create_graph(
                 )
                 raise ValueError(msg)
             settle_new_plots(name, expected_min_plots=1)
-        _set_title()
+        if title:
+            _set_graph_title(name, title)
         return json.dumps({
             "name": name,
             "requested_name": safe_graph_name,
@@ -255,7 +274,8 @@ def create_graph(
             raise ValueError(msg)
     settle_new_plots(name, expected_min_plots=1)
 
-    _set_title()
+    if title:
+        _set_graph_title(name, title)
     return json.dumps({
         "name": name,
         "requested_name": safe_graph_name,
@@ -606,9 +626,7 @@ def _set_axis_labels_impl(
             msg = f"Could not set the y-axis label on {safe_graph_name}."
             raise ValueError(msg)
     if title:
-        if not execute_labtalk(f"label -n title -s {labtalk_text(title, 'title')}; title.x = 50; title.y = 95;"):
-            msg = f"Could not set the title on {safe_graph_name}."
-            raise ValueError(msg)
+        _set_graph_title(safe_graph_name, title)
     return f"Updated labels for {safe_graph_name}"
 
 

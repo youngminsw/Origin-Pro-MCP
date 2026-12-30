@@ -236,6 +236,19 @@ def test_create_graph_returns_parseable_json(fake_origin):
     }
 
 
+def test_graph_title_is_written_into_the_graph(fake_origin):
+    from origin_pro_mcp.tools.graph import _set_axis_labels_impl, create_graph
+
+    create_graph("MyGraph", "Book1", "Sheet1", 1, 2, title="Title A")
+    _set_axis_labels_impl("Graph1", title="Title B")
+    for graph, text in (("MyGraph", "Title A"), ("Graph1", "Title B")):
+        at = next(i for i, c in enumerate(fake_origin.executed)
+                  if c == f'title.text$ = "{text}";')
+        active = [c for c in fake_origin.executed[:at] if c.startswith("win -a ")]
+        assert active[-1].startswith(f"win -a {graph}")
+    assert not any("title -s" in c for c in fake_origin.executed)
+
+
 def test_axis_tick_x_only_leaves_y_untouched(fake_origin):
     """axis(op="tick", axis="x") must restyle only the X ticks — previously
     the `axis` argument was silently ignored and both axes were changed."""
