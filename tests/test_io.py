@@ -51,6 +51,37 @@ def test_import_data_csv_returns_json_name(fake_origin, tmp_path):
     assert out["file"] == str(f)
 
 
+@pytest.mark.parametrize("name, command", [("run 1.csv", "impasc"), ("run 1.xlsx", "impExcel")])
+def test_import_without_book_name_gets_its_own_book(fake_origin, tmp_path, name, command):
+    """impASC/impExcel replace the data in the active window."""
+    from origin_pro_mcp.tools.worksheet import import_data
+
+    f = tmp_path / name
+    f.write_bytes(b"1,2\n")
+    created = []
+    fake_origin.CreatePage = lambda kind, book, tmpl: created.append(book) or "Fresh"
+    import_data(str(f))
+    assert len(created) == 1
+    executed = fake_origin.executed
+    activated = next(i for i, c in enumerate(executed) if c.startswith("win -a Fresh"))
+    imported = next(i for i, c in enumerate(executed) if command in c)
+    assert activated < imported
+
+
+@pytest.mark.parametrize("name, command", [("a.csv", "impasc"), ("a.xlsx", "impExcel")])
+def test_failed_import_removes_only_the_book_it_made(fake_origin, tmp_path, name, command):
+    from origin_pro_mcp.tools.worksheet import import_data
+
+    f = tmp_path / name
+    f.write_bytes(b"1,2\n")
+    fake_origin.CreatePage = lambda *a: "Fresh"
+    run = fake_origin.Execute
+    fake_origin.Execute = lambda s: False if command in s else run(s)
+    with pytest.raises(ValueError, match="could not import"):
+        import_data(str(f))
+    assert [c for c in fake_origin.executed if "-cd" in c] == ["win -cd Fresh;"]
+
+
 # --- item 31b: batch/folder import -------------------------------------------
 
 def test_import_data_batch_directory(fake_origin, tmp_path):
