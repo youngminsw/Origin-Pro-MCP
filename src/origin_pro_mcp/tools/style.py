@@ -71,14 +71,17 @@ def _rgb(color: tuple) -> str:
     return f"color({color[0]},{color[1]},{color[2]})"
 
 
-def _plot_has_symbols(plot_name: str) -> bool:
+def _plot_has_symbols(graph_name: str, plot_name: str) -> bool:
     """True when a plot renders symbols (scatter, line+symbol, area).
 
     Read via `get -k`: symbol plots report >= 1, column/bar/line report 0.
     Symbol commands (-k/-z) must never reach bar-type plots — they
     corrupt the bars' pattern (observed on Origin 2020).
+
+    The read runs on the graph's own layer: `get <plot> -k` answers 0 while
+    another window is active, and reading the plot list activates the workbook.
     """
-    if not execute_labtalk(f"__mcpk = 0; get {plot_name} -k __mcpk;"):
+    if not graph_layer_execute(graph_name, f"__mcpk = 0; get {plot_name} -k __mcpk;"):
         return False
     return get_lt_var("__mcpk") >= 1
 
@@ -236,7 +239,11 @@ def set_plot_style(
     Returns:
         Success message. Raises ValueError if no aspect was given, or if
         plot_index is out of range, or if error_bar_width/error_cap_width is
-        requested but the plot has no error bars.
+        requested but the plot has no error bars, or if only symbol aspects
+        (symbol_shape/symbol_size/open_symbol) are requested on a plot that
+        draws no symbols (line, column, bar). When symbol aspects come with
+        other aspects on such a plot, the others are applied and the message
+        says the symbol aspects were NOT applied.
     """
     import time
     safe_graph_name = labtalk_name(graph_name, "graph_name")
@@ -300,8 +307,22 @@ def set_plot_style(
         flags.append(f"-c {c}")
     if line_width is not None:
         flags.append(f"-w {int(line_width * _WIDTH_UNITS_PER_POINT)}")
-    has_symbols = _plot_has_symbols(pname)
-    if touch_symbols and has_symbols:
+    has_symbols = touch_symbols and _plot_has_symbols(safe_graph_name, pname)
+    if touch_symbols and not has_symbols:
+        symbols_only = (
+            c is None and line_width is None
+            and error_bar_width is None and error_cap_width is None
+        )
+        if symbols_only:
+            msg = (
+                f"set_plot_style: plot {plot_index} ({pname}) on "
+                f"{safe_graph_name} draws no symbols (line, column or bar "
+                f"plot), so symbol_shape/symbol_size/open_symbol cannot be "
+                f"applied. Build the plot with plot_type='line+symbol' or "
+                f"'scatter' to get symbols."
+            )
+            raise ValueError(msg)
+    if has_symbols:
         if symbol_shape is not None:
             shape = symbol_shape if symbol_shape > 0 else SYMBOL_SHAPES.get(plot_index, 2)
             flags.append(f"-k {shape}")
@@ -336,9 +357,15 @@ def set_plot_style(
             "changes may be overridden by the group — call ungroup_plots "
             "first if the style doesn't look right"
         )
+    symbol_note = ""
+    if touch_symbols and not has_symbols:
+        symbol_note = (
+            "; NOTE: symbol_shape/symbol_size/open_symbol were NOT applied — "
+            "this plot draws no symbols (line, column or bar plot)"
+        )
     return (
         f"Updated style for plot {plot_index} ({pname}) in "
-        f"{safe_graph_name}{error_note}{grouping_note}"
+        f"{safe_graph_name}{error_note}{symbol_note}{grouping_note}"
     )
 
 
@@ -621,7 +648,7 @@ def apply_publication_style(
         line_width_units = int(_PUB_LINE_WIDTH_PT * _WIDTH_UNITS_PER_POINT)
         graph_layer_execute(safe_graph_name, f"set {pname} -c {current_color};")
         graph_layer_execute(safe_graph_name, f"set {pname} -w {line_width_units};")
-        if _plot_has_symbols(pname):
+        if _plot_has_symbols(safe_graph_name, pname):
             graph_layer_execute(safe_graph_name, f"set {pname} -k {shape};")
             graph_layer_execute(safe_graph_name, f"set {pname} -z {_PUB_SYMBOL_SIZE};")
         else:

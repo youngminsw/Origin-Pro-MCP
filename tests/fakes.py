@@ -78,6 +78,8 @@ _LAYER_READ_RE = re.compile(r"^\s*(__\w+)\s*=\s*layer\.([xy]2?)\.(from|to|thickn
 # model set_layer_geometry's read-back verification the same way.
 _LAYER_GEO_WRITE_RE = re.compile(r"layer\.(left|top|width|height)\s*=\s*(-?[0-9.eE+]+)")
 _LAYER_GEO_READ_RE = re.compile(r"^\s*(__\w+)\s*=\s*layer\.(left|top|width|height)\s*;?\s*$")
+_WIN_ACTIVATE_RE = re.compile(r"win\s+-a\s+([A-Za-z_]\w*)")
+_SYMBOL_READ_RE = re.compile(r"get\s+(\w+)\s+-k\s+(\w+)")
 
 
 class FakeLayer:
@@ -124,6 +126,7 @@ class FakeLayer:
                     self._vals[("geo", w.group(1))] = float(w.group(2))
         if o is None:
             return True
+        o.model_symbol_read(script, self._graph)
         o.executed.append(script)
         for prefix, result in o.execute_results.items():
             if script.startswith(prefix):
@@ -132,9 +135,10 @@ class FakeLayer:
 
 
 class FakeGraph:
-    def __init__(self, name, plot_names=(), *, loaded=False, frozen=False):
+    def __init__(self, name, plot_names=(), *, loaded=False, frozen=False, symbol_kinds=None):
         self.Name = name
         self.plot_names = list(plot_names)
+        self.symbol_kinds = None if symbol_kinds is None else dict(symbol_kinds)
         # loaded: DataPlots empty until the page is activated (win -a).
         # frozen: DataPlots empty even after activation (unrecoverable freeze).
         self.loaded = loaded
@@ -175,6 +179,7 @@ class FakeOrigin:
         self.matrices = []
         self.matrix_data = {}
         self.lt_vars = {}
+        self.active_window = None
         # When True, FindGraphLayer returns None so acquisition must use the
         # GraphPages fallback route (exercises _find_layer_com's second path).
         self.find_graph_layer_returns_none = False
@@ -194,10 +199,21 @@ class FakeOrigin:
     def Execute(self, script):
         self.executed.append(script)
         self._maybe_activate(script)
+        for name in _WIN_ACTIVATE_RE.findall(script):
+            self.active_window = name
+        active_graph = next((g for g in self.graphs if g.Name == self.active_window), None)
+        self.model_symbol_read(script, active_graph)
         for prefix, result in self.execute_results.items():
             if script.startswith(prefix):
                 return result
         return True
+
+    def model_symbol_read(self, script, graph):
+        read = _SYMBOL_READ_RE.search(script)
+        if read is None or all(g.symbol_kinds is None for g in self.graphs):
+            return
+        kinds = {} if graph is None or graph.symbol_kinds is None else graph.symbol_kinds
+        self.lt_vars[read.group(2)] = kinds.get(read.group(1), 0)
 
     def _maybe_activate(self, script):
         # Model `win -a <name>` activating a graph page: a graph flagged
