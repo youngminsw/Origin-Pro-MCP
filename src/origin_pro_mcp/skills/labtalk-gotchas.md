@@ -101,10 +101,12 @@ alone colors only layer 1's line + ticks, not its title).
 
 Layer-2 line width via `set <ds> -w <n>` looks non-deterministic ("flaky")
 unless you follow the full protocol: `win -a <graph>; page.active=2;
-set <ds> -w <n>; doc -uw;` plus a ~2s settle (5/5 repeats identical live). It
-SATURATES around `-w 8` (`w=8` and `w=20` render identically) — to exceed
-that thickness, plot a scaled copy of the data on layer 1 and style it there
-with `set_plot_style(line_width=...)` instead.
+set <ds> -w <n>; doc -uw;` plus a ~2s settle (5/5 repeats identical live).
+`<n>` uses the SAME unit as layer 1 (~200 units per point, see the unit table
+above): `-w 1660` draws the same thickness as a layer-1 line styled with
+`set_plot_style(line_width=8.3)`. Measured in a 1200 px export: `-w 8`,
+`-w 20`, and `-w 200` each draw a 1 px hairline, `-w 500` draws 3 px,
+`-w 1000` 4 px, and `-w 1660` 6 px.
 
 ## Settle race after page creation
 
@@ -133,19 +135,34 @@ To write an Origin missing-value cell from LabTalk, use
 does this for you when a cell is `null`/`NaN` in the input; it also checks
 the write actually landed before reporting success.
 
-## Hard limitations (no scriptable route exists)
+## Hatch and transparency: what is scriptable
 
-Two Origin 2020 features have NO scriptable route — every documented and
-undocumented flag was tried live and no-ops (byte-identical export, zero
-visible effect), so don't spend time hunting for one:
+Measured on Origin 2020 on graphs built in the session with `create_graph` /
+`add_plot_to_graph`, one flag per `set`, each sent as
+`run_labtalk(script="set <ds> ...;", window="<graph>")`:
 
-- **Bar/column fill PATTERN (hatch)**: `set <ds> -pfp/-pfw/-pfc` (the
-  documented flags), indexed patterns `-pfpd/-pfpi`, the range tree
-  `rp.pattern.*`, and the plot-object tree `layer.plotN.pattern.*` all
-  no-op. Apply hatching in PPT/Illustrator, or distinguish series by color
-  instead.
-- **Plot TRANSPARENCY / alpha**: `set <ds> -paap/-paal/-paas`,
-  `rr.transparency`, `layer.transparency`, `page.transparency` all return
-  success but no-op. Use fully-opaque colors, or composite the alpha in PPT.
-  (Unconfirmed future candidate: the `originpro` Python package's
-  `Plot.transparency()` method — not installed in this environment to test.)
+- **Bar/column fill PATTERN (hatch) works.** `set <ds> -pfp <code>` draws the
+  pattern over the fill color:
+
+  | `-pfp` | Pattern |
+  | --- | --- |
+  | 0 | none |
+  | 1, 2, 3 | `///`: dense, medium, sparse |
+  | 4, 5, 6 | `\\\`: dense, medium, sparse |
+  | 7 | dense cross hatch |
+
+  `set <ds> -pfc color(r,g,b)` sets the color of the hatch lines and
+  `set <ds> -pfw <n>` their width (`-pfw 2` and `-pfw 6` checked).
+- **Symbol TRANSPARENCY works.** `layer.plot<n>.symbol.transparency=<0-100>;
+  doc -uw;` with `window="<graph>"`. `<n>` counts every plot on the layer,
+  error bar plots included.
+- **Line transparency and bar/column fill transparency have NO route that
+  worked.** `layer.plot<n>.transparency` and
+  `set <ds> -paaf/-paap/-pft/-pat/-tr` ran and left the export unchanged.
+  `layer.plot<n>.line.transparency`, `layer.plot<n>.pattern.transparency`,
+  and `layer.plot<n>.fill.transparency` fail as statements. `set <ds>
+  -paal/-paas`, `rr.transparency`, `layer.transparency`, and
+  `page.transparency` return success and change nothing. Use fully-opaque
+  colors there, or composite the alpha in PPT. (Unconfirmed future candidate:
+  the `originpro` Python package's `Plot.transparency()` method — not
+  installed in this environment to test.)
