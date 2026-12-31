@@ -451,6 +451,8 @@ This server ships a **bundled skill** (`src/origin_pro_mcp/skills/publication-fi
 2. Call **`get_skill("publication-figure")`** to load the full markdown instructions.
 3. Each skill is also available as an MCP **resource** at `skill://<name>` (e.g. `skill://publication-figure`) for clients that browse resources.
 
+Two more skills ship the same way: `figure-design-origin` (the Origin values and per-chart recipes that rebuild a matplotlib draft as an Origin graph of the same pixel size) and `labtalk-gotchas` (the LabTalk/COM quirk ledger).
+
 When you ask Claude to "make a publication figure", it can autonomously pull this skill and follow its workflow:
    - Ask about data source, figure type, target journal
    - Use colorblind-safe color palette (steel blue → rose → teal → amber → purple → gray cyan; see the Color Palette table below)
@@ -491,12 +493,13 @@ Pull the skill with `get_skill("publication-figure")` (or copy `src/origin_pro_m
 | Dual-Y right axis looks unstylable via `layer.y.*` | Colour it via layer 2's `y2`: `add_second_y_axis(..., color="r,g,b")`, or `layer.y2.color` (line) + `layer.y2.label.color` (tick numbers) with the graph active + `page.active=2` |
 | Heatmap/colormap stuck at ~8 discrete bands | `colormap(graph, levels=32..64)` (uses `numMajorLevels` + `setLevels(1)` + `updateScale()`); a `palette` recolors even when the PNG byte-size is unchanged |
 
-### Hard limitations (no scriptable path on Origin 2020)
+### Hatch and transparency (Origin 2020)
 
-| Not scriptable | Do this instead |
-|----------------|-----------------|
-| Bar/column FILL PATTERN (hatch) — every route no-ops (`set -pfp/-pfw/-pfc`, indexed `-pfpd/-pfpi`, `rp.pattern.*`, `layer.plotN.pattern.*`), verified live | Apply hatching in PowerPoint/Illustrator, or distinguish bars by solid color |
-| Plot TRANSPARENCY / alpha — `set -paap/-paal/-paas`, `rr.transparency`, `layer.transparency`, `page.transparency` all no-op, verified live | Use fully-opaque colors, or composite the alpha in PowerPoint (unconfirmed future candidate: `originpro` Python `Plot.transparency()`) |
+| Feature | Route |
+|---------|-------|
+| Bar/column FILL PATTERN (hatch) | `set <ds> -pfp <code>` through `run_labtalk(..., window=<graph>)`, one flag per `set`: 0 none; 1, 2, 3 `///` dense, medium, sparse; 4, 5, 6 the opposite diagonal; 7 cross hatch. `-pfc color(r,g,b)` sets the hatch line color, `-pfw <n>` its width |
+| Symbol TRANSPARENCY | `layer.plot<n>.symbol.transparency=<0-100>; doc -uw;` (`<n>` counts every plot on the layer, error bar plots included) |
+| Line and bar/column fill TRANSPARENCY | No route worked (`layer.plot<n>.transparency`, `set -paaf/-paap/-paal/-paas/-pft/-pat/-tr`, `rr.transparency`, `layer.transparency`, `page.transparency`). Use fully-opaque colors, or composite the alpha in PowerPoint (unconfirmed future candidate: `originpro` Python `Plot.transparency()`) |
 
 ## Supported Plot Types
 

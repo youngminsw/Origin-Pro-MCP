@@ -147,6 +147,51 @@ def test_set_plot_style_solid_symbol_explicit(fake_origin):
     assert any("-kf 0" in s for s in layer.executed)
 
 
+def _symbol_graph(fake, kind):
+    from fakes import FakeBook, FakeColumn, FakeGraph, FakeSheet
+
+    fake.books = [FakeBook("Book1", sheets=[FakeSheet("Sheet1", columns=[
+        FakeColumn("A", col_type=3), FakeColumn("B"),
+    ])])]
+    fake.graphs = [FakeGraph("Graph1", plot_names=["Book1_B"], symbol_kinds={"Book1_B": kind})]
+
+
+def test_set_plot_style_symbols_apply_when_plot_list_left_workbook_active(fake_origin):
+    from origin_pro_mcp import origin_connection
+    from origin_pro_mcp.tools.style import set_plot_style
+
+    _symbol_graph(fake_origin, kind=2)
+    set_plot_style("Graph1", plot_index=1, symbol_shape=1, symbol_size=15, open_symbol=False)
+    assert any("win -a Book1" in s for s in fake_origin.executed)
+    layer = origin_connection.get_origin()._graph_layers["[Graph1]Layer1"]
+    assert "set Book1_B -k 1;" in layer.executed
+    assert "set Book1_B -z 15;" in layer.executed
+    assert "set Book1_B -kf 0;" in layer.executed
+
+
+def test_set_plot_style_symbols_only_on_plot_without_symbols_raises(fake_origin):
+    from origin_pro_mcp import origin_connection
+    from origin_pro_mcp.tools.style import set_plot_style
+
+    _symbol_graph(fake_origin, kind=0)
+    with pytest.raises(ValueError, match="draws no symbols"):
+        set_plot_style("Graph1", plot_index=1, symbol_shape=1, symbol_size=15)
+    layer = origin_connection.get_origin()._graph_layers["[Graph1]Layer1"]
+    assert not any(s.startswith("set ") for s in layer.executed)
+
+
+def test_set_plot_style_reports_skipped_symbols_next_to_applied_change(fake_origin):
+    from origin_pro_mcp import origin_connection
+    from origin_pro_mcp.tools.style import set_plot_style
+
+    _symbol_graph(fake_origin, kind=0)
+    msg = set_plot_style("Graph1", plot_index=1, line_width=5, symbol_size=15)
+    layer = origin_connection.get_origin()._graph_layers["[Graph1]Layer1"]
+    assert "set Book1_B -w 1000;" in layer.executed
+    assert not any("-z " in s for s in layer.executed)
+    assert "NOT applied" in msg
+
+
 def test_set_plot_style_nothing_requested_raises(fake_origin):
     from fakes import FakeGraph
     from origin_pro_mcp.tools.style import set_plot_style

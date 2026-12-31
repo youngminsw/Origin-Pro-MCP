@@ -31,6 +31,15 @@ def test_discover_finds_publication_figure():
     assert "manuscript figure" in skill["summary"]
 
 
+def test_discover_finds_figure_design_origin():
+    by_name = {s["name"]: s for s in skills.discover_skills()}
+    assert "figure-design-origin" in by_name
+    skill = by_name["figure-design-origin"]
+    assert skill["title"] == "Figure Design Origin"
+    assert "matplotlib draft" in skill["summary"]
+    assert "## Finish Block" in skill["content"]
+
+
 def test_discover_is_cached():
     assert skills.discover_skills() is skills.discover_skills()
 
@@ -68,6 +77,14 @@ def test_get_skill_returns_full_markdown():
     assert "## When To Use" in out                # a known section
     # The full content, not just the summary.
     assert out == skills.discover_skills()[0]["content"] or "# Publication Figure" in out
+
+
+def test_list_skills_mentions_figure_design_origin():
+    mcp = FastMCP("t")
+    skills.register_skills(mcp)
+    out = _registry(mcp)["list_skills"]()
+    assert "figure-design-origin" in out
+    assert "Figure Design Origin" in out
 
 
 def test_get_skill_unknown_is_actionable():
